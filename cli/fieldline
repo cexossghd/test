@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Fieldline Studio command-line entry. Same archive numbers as the Web portal."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1] / "backend"
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "fieldline.settings")
+
+import django
+
+django.setup()
+
+from studio.backup import create_backup
+from studio.models import Decision, Work
+from studio.queue import replay_queue
+from studio.serializers import serialize_dossier, serialize_work
+from studio.worker import process_outbox
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Fieldline Studio CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("queue", help="Replay the dual-robot dock sample")
+
+    show = sub.add_parser("show", help="Show a decision dossier")
+    show.add_argument("code")
+
+    work = sub.add_parser("work", help="Show a work record")
+    work.add_argument("code")
+    sub.add_parser("worker", help="Process pending outbox events")
+    sub.add_parser("backup", help="Create a recovery snapshot")
+
+    args = parser.parse_args()
+    if args.cmd == "queue":
+        print(json.dumps(replay_queue(), ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "show":
+        decision = Decision.objects.get(code=args.code)
+        print(json.dumps(serialize_dossier(decision), ensure_ascii=False, indent=2, default=str))
+        return 0
+    if args.cmd == "work":
+        item = Work.objects.get(code=args.code)
+        print(json.dumps(serialize_work(item), ensure_ascii=False, indent=2, default=str))
+        return 0
+    if args.cmd == "worker":
+        print(json.dumps(process_outbox(), ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "backup":
+        snapshot = create_backup()
+        print(json.dumps({"code": snapshot.code, "decisions": len(snapshot.payload.get("decisions", []))}, ensure_ascii=False, indent=2))
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
