@@ -1,0 +1,8 @@
+{
+  "site": "night-hub",
+  "shift": "night-019",
+  "events": [
+    {"event_id": "E-1", "type": "claimed_complete"},
+    {"event_id": "E-2", "type": "resweep"}
+  ]
+}

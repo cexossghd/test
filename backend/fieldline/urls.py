@@ -49,6 +49,11 @@ urlpatterns = [
     path("api/decisions/<str:code>/investigate", views.decision_investigate),
     path("api/tools", views.tools),
     path("api/g1", views.g1),
+    path("api/connectors", views.connectors),
+    path("api/connectors/<str:code>/read", views.connector_read),
+    path("api/outbox", views.outbox),
+    path("api/backups", views.backups),
+    path("api/backups/<str:code>/restore", views.backup_restore),
 ]
 
 if settings.FRONTEND_DIST.exists():

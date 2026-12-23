@@ -35,7 +35,7 @@ ROLE_ACTIONS = {
     User.Role.ENGINEER: {"open_work", "run_harness", "import", "export"},
     User.Role.DELIVERY: {"observe", "request_review", "review_outcome", "import", "export"},
     User.Role.REVIEWER: {"evaluate", "export", "g1"},
-    User.Role.PLATFORM: {"audit", "revoke", "export", "g1"},
+    User.Role.PLATFORM: {"audit", "revoke", "export", "g1", "connector", "worker", "backup"},
 }
 
 FORBIDDEN_ACTIONS = {

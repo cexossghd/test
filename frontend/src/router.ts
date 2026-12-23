@@ -11,6 +11,7 @@ import SearchView from './views/SearchView.vue'
 import AuditView from './views/AuditView.vue'
 import ToolsView from './views/ToolsView.vue'
 import G1View from './views/G1View.vue'
+import PlatformView from './views/PlatformView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -27,6 +28,7 @@ const router = createRouter({
     { path: '/audit', component: AuditView },
     { path: '/tools', component: ToolsView },
     { path: '/g1', component: G1View },
+    { path: '/platform', component: PlatformView },
   ],
 })
 

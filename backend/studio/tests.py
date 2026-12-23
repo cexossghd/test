@@ -210,3 +210,38 @@ class DecisionFlowTests(TestCase):
         self.assertEqual(results["C3"], "pass")
         self.assertEqual(results["A10"], "pass")
         self.assertEqual(results["C1"], "pass")
+
+    def test_connector_worker_and_backup(self):
+        from pathlib import Path
+        from django.conf import settings
+        from studio.connectors import ensure_connectors, read_connector
+        from studio.models import Connector, OutboxEvent, SiteGrant
+        from studio.backup import create_backup, restore_backup
+        from studio.worker import process_outbox
+
+        ensure_connectors(Path(settings.BASE_DIR))
+        jira = Connector.objects.get(code="jira-export")
+        read = read_connector(jira, self.pm)
+        self.assertEqual(read.status, "已读取")
+        jira.export_path = str(Path(settings.BASE_DIR) / "connectors" / "missing.json")
+        jira.save()
+        unread = read_connector(jira, self.pm)
+        self.assertEqual(unread.status, "未读取")
+
+        create_decision(self.pm, {"title": "队列", "question": "事件是否去重"})
+        first = process_outbox()
+        second = process_outbox()
+        self.assertGreaterEqual(first["processed"], 1)
+        self.assertEqual(second["processed"], 0)
+        self.assertEqual(OutboxEvent.objects.filter(processed=False).count(), 0)
+
+        snapshot = create_backup(self.reviewer)
+        grant = SiteGrant.objects.first()
+        if grant:
+            grant.active = False
+            grant.save()
+        restored = restore_backup(snapshot, self.reviewer)
+        self.assertGreaterEqual(restored["restored_decisions"], 1)
+        if grant:
+            grant.refresh_from_db()
+            self.assertFalse(grant.active)

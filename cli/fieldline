@@ -17,9 +17,11 @@ import django
 
 django.setup()
 
+from studio.backup import create_backup
 from studio.models import Decision, Work
 from studio.queue import replay_queue
 from studio.serializers import serialize_dossier, serialize_work
+from studio.worker import process_outbox
 
 
 def main() -> int:
@@ -33,6 +35,8 @@ def main() -> int:
 
     work = sub.add_parser("work", help="Show a work record")
     work.add_argument("code")
+    sub.add_parser("worker", help="Process pending outbox events")
+    sub.add_parser("backup", help="Create a recovery snapshot")
 
     args = parser.parse_args()
     if args.cmd == "queue":
@@ -45,6 +49,13 @@ def main() -> int:
     if args.cmd == "work":
         item = Work.objects.get(code=args.code)
         print(json.dumps(serialize_work(item), ensure_ascii=False, indent=2, default=str))
+        return 0
+    if args.cmd == "worker":
+        print(json.dumps(process_outbox(), ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "backup":
+        snapshot = create_backup()
+        print(json.dumps({"code": snapshot.code, "decisions": len(snapshot.payload.get("decisions", []))}, ensure_ascii=False, indent=2))
         return 0
     return 1
 

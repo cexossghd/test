@@ -333,5 +333,10 @@ class Command(BaseCommand):
             },
         )
 
+        from pathlib import Path
+        from django.conf import settings
+        from studio.connectors import ensure_connectors
+
+        ensure_connectors(Path(settings.BASE_DIR))
         self.stdout.write(self.style.SUCCESS("Workspace ready. Local accounts use password fieldline."))
 

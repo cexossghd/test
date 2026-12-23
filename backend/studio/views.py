@@ -14,13 +14,16 @@ from harness.engine import evaluate_work, run_work
 from .models import (
     AcceptanceCheck,
     AuditEvent,
+    BackupSnapshot,
     Capability,
+    Connector,
     Decision,
     Deployment,
     EconomicsSheet,
     ImportedArtifact,
     Investigation,
     Observation,
+    OutboxEvent,
     Site,
     ToolContract,
     User,
@@ -618,4 +621,105 @@ def g1(request):
     if not can(request.user, "g1") and request.user.role != User.Role.REVIEWER:
         return error("只有独立复核或平台值守可以执行 G1 检查", 403)
     return Response(run_g1(request.user))
+
+
+@api_view(["GET"])
+def connectors(request):
+    from pathlib import Path
+    from django.conf import settings
+    from .connectors import ensure_connectors
+
+    ensure_connectors(Path(settings.BASE_DIR))
+    return Response(
+        [
+            {
+                "code": item.code,
+                "name": item.name,
+                "kind": item.kind,
+                "export_path": item.export_path,
+                "enabled": item.enabled,
+                "last_status": item.last_status,
+                "last_success_at": item.last_success_at.isoformat() if item.last_success_at else None,
+                "last_error": item.last_error,
+                "missing_fields": item.missing_fields,
+            }
+            for item in Connector.objects.order_by("code")
+        ]
+    )
+
+
+@api_view(["POST"])
+def connector_read(request, code):
+    if request.user.role not in {User.Role.PLATFORM, User.Role.SYSTEMS, User.Role.ENGINEER, User.Role.DELIVERY}:
+        return error("当前角色不能读取来源连接器", 403)
+    from .connectors import read_connector
+
+    connector = Connector.objects.get(code=code)
+    decision = None
+    if request.data.get("decision_code"):
+        decision = Decision.objects.get(code=request.data["decision_code"])
+    read = read_connector(connector, request.user, decision)
+    return Response(
+        {
+            "connector": connector.code,
+            "status": read.status,
+            "checksum": read.checksum,
+            "note": read.note,
+            "payload": read.payload,
+        }
+    )
+
+
+@api_view(["GET", "POST"])
+def outbox(request):
+    if request.method == "GET":
+        return Response(
+            [
+                {
+                    "event_no": item.event_no,
+                    "kind": item.kind,
+                    "processed": item.processed,
+                    "attempts": item.attempts,
+                    "last_error": item.last_error,
+                }
+                for item in OutboxEvent.objects.order_by("-id")[:100]
+            ]
+        )
+    if request.user.role not in {User.Role.PLATFORM, User.Role.ENGINEER}:
+        return error("当前角色不能驱动工作队列", 403)
+    from .worker import process_outbox
+
+    return Response(process_outbox())
+
+
+@api_view(["GET", "POST"])
+def backups(request):
+    if request.user.role not in {User.Role.PLATFORM, User.Role.REVIEWER}:
+        return error("当前角色不能做恢复演练", 403)
+    from .backup import create_backup
+
+    if request.method == "GET":
+        return Response(
+            [
+                {
+                    "code": item.code,
+                    "created_at": item.created_at.isoformat(),
+                    "restored_at": item.restored_at.isoformat() if item.restored_at else None,
+                    "decisions": len(item.payload.get("decisions", [])),
+                }
+                for item in BackupSnapshot.objects.order_by("-id")
+            ]
+        )
+    snapshot = create_backup(request.user)
+    return Response({"code": snapshot.code, "decisions": len(snapshot.payload.get("decisions", []))}, status=201)
+
+
+@api_view(["POST"])
+def backup_restore(request, code):
+    if request.user.role != User.Role.PLATFORM:
+        return error("只有平台值守可以恢复备份", 403)
+    from .backup import restore_backup
+
+    snapshot = BackupSnapshot.objects.get(code=code)
+    return Response(restore_backup(snapshot, request.user))
 

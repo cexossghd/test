@@ -26,6 +26,7 @@ async function onLogout() {
         <router-link to="/sites">站点与结果</router-link>
         <router-link to="/search">档案检索</router-link>
         <router-link to="/tools">工具契约</router-link>
+        <router-link to="/platform">平台运行</router-link>
         <router-link to="/g1">G1 验收</router-link>
         <router-link to="/audit">审计导出</router-link>
       </nav>

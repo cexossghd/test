@@ -318,6 +318,9 @@ class OutboxEvent(models.Model):
     kind = models.CharField(max_length=64)
     payload = models.JSONField(default=dict)
     processed = models.BooleanField(default=False)
+    attempts = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=240, blank=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 
 
@@ -387,3 +390,33 @@ class AcceptanceCheck(models.Model):
     evidence = models.TextField(blank=True)
     reviewer = models.CharField(max_length=64, blank=True)
     checked_at = models.DateTimeField(null=True, blank=True)
+
+
+class Connector(models.Model):
+    code = models.SlugField(unique=True)
+    name = models.CharField(max_length=128)
+    kind = models.CharField(max_length=32)
+    export_path = models.CharField(max_length=300)
+    enabled = models.BooleanField(default=True)
+    last_status = models.CharField(max_length=32, default="未读取")
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=240, blank=True)
+    missing_fields = models.CharField(max_length=200, blank=True)
+
+
+class ConnectorRead(models.Model):
+    connector = models.ForeignKey(Connector, on_delete=models.CASCADE, related_name="reads")
+    decision = models.ForeignKey(Decision, null=True, blank=True, on_delete=models.SET_NULL)
+    status = models.CharField(max_length=32)
+    checksum = models.CharField(max_length=64, blank=True)
+    payload = models.JSONField(default=dict)
+    note = models.CharField(max_length=240, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+
+class BackupSnapshot(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+    payload = models.JSONField(default=dict)
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(default=timezone.now)
+    restored_at = models.DateTimeField(null=True, blank=True)
