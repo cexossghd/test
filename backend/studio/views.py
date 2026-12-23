@@ -714,6 +714,62 @@ def backups(request):
     return Response({"code": snapshot.code, "decisions": len(snapshot.payload.get("decisions", []))}, status=201)
 
 
+@api_view(["GET"])
+def observations_as_of(request):
+    known_before = request.query_params.get("known_before")
+    event_before = request.query_params.get("event_before")
+    rows = Observation.objects.select_related("site").all()
+    if known_before:
+        rows = rows.filter(received_at__lte=known_before)
+    if event_before:
+        rows = rows.filter(event_time__lte=event_before)
+    return Response(
+        [
+            {
+                "site": item.site.code,
+                "metric": item.metric,
+                "value": item.value,
+                "event_time": item.event_time.isoformat(),
+                "received_at": item.received_at.isoformat(),
+                "missing_reason": item.missing_reason,
+            }
+            for item in rows.order_by("event_time")
+        ]
+    )
+
+
+@api_view(["GET", "POST"])
+def independence_drill(request):
+    from .models import IndependenceDrill
+    from .backup import create_backup, restore_backup
+
+    if request.method == "GET":
+        return Response(
+            [
+                {
+                    "code": item.code,
+                    "dependency_list": item.dependency_list,
+                    "restore_result": item.restore_result,
+                    "created_at": item.created_at.isoformat(),
+                }
+                for item in IndependenceDrill.objects.order_by("-id")
+            ]
+        )
+    if request.user.role not in {User.Role.PLATFORM, User.Role.REVIEWER}:
+        return error("当前角色不能登记独立性演练", 403)
+    snapshot = create_backup(request.user)
+    restored = restore_backup(snapshot, request.user)
+    drill = IndependenceDrill.objects.create(
+        code=f"DRILL-{snapshot.code}",
+        dependency_list=["Django", "SQLite-or-PostgreSQL", "local-identity", "authorized-exports"],
+        deploy_record={"web": "studio", "api": "django", "worker": "outbox", "review": "separate-role"},
+        auth_scope={"product_line": "commercial-clean", "sites": ["night-hub"]},
+        redacted_trace=[{"action": "login"}, {"action": "run"}, {"action": "evaluate"}, {"action": "export"}],
+        restore_result=restored,
+    )
+    return Response({"code": drill.code, "restore_result": restored}, status=201)
+
+
 @api_view(["POST"])
 def backup_restore(request, code):
     if request.user.role != User.Role.PLATFORM:

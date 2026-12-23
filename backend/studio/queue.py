@@ -25,7 +25,9 @@ def replay_queue(
     dock_at: int = 110,
     occupy: int = 20,
     window: int = 240,
+    handover: int | None = None,
 ) -> dict:
+    window = handover or window
     a_first_a, a_first_b = _finish_single(a_work, b_work, dock_at, occupy)
     b_first_b, b_first_a = _finish_single(b_work, a_work, dock_at, occupy)
     dual_a = dock_at + occupy + (a_work - dock_at)

@@ -61,7 +61,14 @@ def serialize_dossier(decision: Decision) -> dict:
         **serialize_decision_list(decision),
         "customer_quote": decision.customer_quote,
         "window_minutes": decision.window_minutes,
+        "handover_minutes": decision.handover_minutes,
+        "site_category": decision.site_category,
+        "candidate_model": decision.candidate_model,
         "data_scope": decision.data_scope,
+        "survey_plans": [
+            {"items": item.items, "review_on": item.review_on.isoformat()}
+            for item in decision.survey_plans.all()
+        ],
         "created_by": user_brief(decision.created_by),
         "assumptions": [
             {

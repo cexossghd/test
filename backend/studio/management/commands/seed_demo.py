@@ -338,5 +338,19 @@ class Command(BaseCommand):
         from studio.connectors import ensure_connectors
 
         ensure_connectors(Path(settings.BASE_DIR))
+        from studio.models import CapabilityPack
+
+        packs = [
+            ("deploy-a07", "智慧部署", "A07/A08/A09"),
+            ("runtime-a05", "自持运行", "A02/A05/A06"),
+            ("clean-m02", "清洁能力", "M02"),
+            ("clean-ai-a04", "清洁智能", "A04"),
+            ("nav-a03", "导航智能", "A03/M03"),
+        ]
+        for code, name, family in packs:
+            CapabilityPack.objects.get_or_create(
+                code=code,
+                defaults={"name": name, "family": family, "manifest": {"inputs": ["授权样本"], "rules": "1.0"}},
+            )
         self.stdout.write(self.style.SUCCESS("Workspace ready. Local accounts use password fieldline."))
 

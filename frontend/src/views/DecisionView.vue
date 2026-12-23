@@ -258,6 +258,14 @@ async function exportDossier() {
         <textarea v-model="recordForm.rationale" rows="3" />
         <button class="btn" @click="record">记录决定并安排回访</button>
       </div>
+      <div v-if="dossier.survey_plans?.length" class="card">
+        <h2>勘察计划</h2>
+        <ul>
+          <li v-for="plan in dossier.survey_plans" :key="plan.review_on">
+            回访 {{ plan.review_on }}：{{ plan.items.join('；') }}
+          </li>
+        </ul>
+      </div>
       <div v-if="dossier.record" class="card">
         <h2>当前决定</h2>
         <p>{{ dossier.record.outcome_label }} · {{ dossier.record.rationale }}</p>

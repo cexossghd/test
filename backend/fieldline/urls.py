@@ -54,6 +54,8 @@ urlpatterns = [
     path("api/outbox", views.outbox),
     path("api/backups", views.backups),
     path("api/backups/<str:code>/restore", views.backup_restore),
+    path("api/observations", views.observations_as_of),
+    path("api/drills", views.independence_drill),
 ]
 
 if settings.FRONTEND_DIST.exists():

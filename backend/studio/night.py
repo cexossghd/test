@@ -30,8 +30,6 @@ def investigate_night(payload: dict) -> dict:
     cleanliness = "unknown"
     if ground_sample in {"pass", "fail"}:
         cleanliness = ground_sample
-    elif ground_sample in {None, "", "missing"}:
-        cleanliness = "unknown"
 
     seen = {}
     duplicates = []
@@ -45,6 +43,12 @@ def investigate_night(payload: dict) -> dict:
 
     report_ok = payload.get("report_matches_events")
     trust_issue = bool(payload.get("customer_resweep")) and disposition == "pass" and cleanliness == "pass" and report_ok is True
+    reports = {
+        "vehicle": payload.get("vehicle_report"),
+        "station": payload.get("station_report"),
+        "cloud": payload.get("cloud_report"),
+        "customer": payload.get("customer_report"),
+    }
 
     return {
         "disposition": disposition,
@@ -52,7 +56,12 @@ def investigate_night(payload: dict) -> dict:
         "cleanliness": cleanliness,
         "duplicate_event_ids": sorted(set(duplicates)),
         "report_consistent": report_ok,
+        "reports": reports,
+        "normal_shift_baseline": payload.get("normal_shift_baseline"),
         "handover_trust_issue": trust_issue,
+        "recurrence": bool(payload.get("recurrence")),
+        "closed_once": bool(payload.get("closed_once")),
+        "delivery_play": "改交接说明" if trust_issue else None,
         "hypotheses": {
             "task_not_resumed": disposition == "fail",
             "ground_not_clean": cleanliness == "fail",

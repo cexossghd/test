@@ -3,7 +3,24 @@ from __future__ import annotations
 from django.db import transaction
 from django.utils import timezone
 
-from .models import AuditEvent, OutboxEvent
+from datetime import timedelta
+
+from .models import AuditEvent, OutboxEvent, WorkerLease
+
+
+def acquire_lease(name: str, holder: str, seconds: int = 30) -> bool:
+    now = timezone.now()
+    lease, created = WorkerLease.objects.get_or_create(
+        name=name,
+        defaults={"holder": holder, "expires_at": now + timedelta(seconds=seconds), "heartbeat_at": now},
+    )
+    if not created and lease.expires_at > now and lease.holder != holder:
+        return False
+    lease.holder = holder
+    lease.expires_at = now + timedelta(seconds=seconds)
+    lease.heartbeat_at = now
+    lease.save()
+    return True
 
 
 def process_outbox(limit: int = 50) -> dict:

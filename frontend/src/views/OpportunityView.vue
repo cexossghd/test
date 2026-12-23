@@ -13,6 +13,10 @@ const form = reactive({
   window_minutes: 240,
   site_code: 'night-hub',
   path: 'queue',
+  site_category: '共享站点',
+  candidate_model: '50-disk',
+  data_scope: '授权范围内的工作档案',
+  handover_minutes: 240,
 })
 
 async function load() {
@@ -57,6 +61,10 @@ async function create() {
       <label>客户问题<textarea v-model="form.question" rows="3" /></label>
       <label>客户原话<textarea v-model="form.customer_quote" rows="2" /></label>
       <label>时窗（分钟）<input v-model.number="form.window_minutes" type="number" /></label>
+      <label>交班时间（分钟）<input v-model.number="form.handover_minutes" type="number" /></label>
+      <label>站点类别<input v-model="form.site_category" /></label>
+      <label>候选机型<input v-model="form.candidate_model" /></label>
+      <label>资料使用范围<input v-model="form.data_scope" /></label>
       <label>办理路径
         <select v-model="form.path">
           <option value="queue">双车共享站排程</option>

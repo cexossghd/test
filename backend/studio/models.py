@@ -68,6 +68,9 @@ class Decision(models.Model):
     product_line = models.ForeignKey(ProductLine, on_delete=models.PROTECT)
     site = models.ForeignKey(Site, null=True, blank=True, on_delete=models.SET_NULL)
     window_minutes = models.PositiveIntegerField(default=240)
+    handover_minutes = models.PositiveIntegerField(default=240)
+    site_category = models.CharField(max_length=64, blank=True)
+    candidate_model = models.CharField(max_length=64, blank=True)
     path = models.CharField(max_length=16, default="queue")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.DRAFT)
     revision = models.PositiveIntegerField(default=1)
@@ -420,3 +423,72 @@ class BackupSnapshot(models.Model):
     created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(default=timezone.now)
     restored_at = models.DateTimeField(null=True, blank=True)
+
+
+class Opportunity(models.Model):
+    code = models.CharField(max_length=16, unique=True)
+    decision = models.OneToOneField(Decision, on_delete=models.CASCADE, related_name="opportunity")
+    site_category = models.CharField(max_length=64, blank=True)
+    candidate_model = models.CharField(max_length=64, blank=True)
+    customer_commitment = models.TextField(blank=True)
+    data_scope = models.CharField(max_length=200, blank=True)
+
+
+class ConfigSnapshot(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+    variant = models.ForeignKey(Variant, on_delete=models.CASCADE)
+    site = models.ForeignKey(Site, null=True, blank=True, on_delete=models.SET_NULL)
+    captured_at = models.DateTimeField(default=timezone.now)
+    known_at = models.DateTimeField(default=timezone.now)
+    payload = models.JSONField(default=dict)
+    source = models.CharField(max_length=120, blank=True)
+
+
+class BuildRecord(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+    repository = models.CharField(max_length=200)
+    commit = models.CharField(max_length=64)
+    firmware = models.CharField(max_length=64, blank=True)
+    model_weight = models.CharField(max_length=64, blank=True)
+    material = models.CharField(max_length=64, blank=True)
+    artifact = models.CharField(max_length=120, blank=True)
+    merged_to_trunk = models.BooleanField(default=False)
+
+
+class ImpactLink(models.Model):
+    source_decision = models.ForeignKey(Decision, on_delete=models.CASCADE, related_name="impact_sources")
+    target_decision = models.ForeignKey(Decision, on_delete=models.CASCADE, related_name="impact_targets")
+    reason = models.CharField(max_length=200)
+    created_at = models.DateTimeField(default=timezone.now)
+
+
+class SurveyPlan(models.Model):
+    decision = models.ForeignKey(Decision, on_delete=models.CASCADE, related_name="survey_plans")
+    items = models.JSONField(default=list)
+    review_on = models.DateField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+
+class CapabilityPack(models.Model):
+    code = models.SlugField(unique=True)
+    name = models.CharField(max_length=128)
+    family = models.CharField(max_length=64)
+    manifest = models.JSONField(default=dict)
+    rules_version = models.CharField(max_length=32, default="1.0")
+
+
+class WorkerLease(models.Model):
+    name = models.CharField(max_length=64, unique=True)
+    holder = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    heartbeat_at = models.DateTimeField(default=timezone.now)
+
+
+class IndependenceDrill(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+    dependency_list = models.JSONField(default=list)
+    deploy_record = models.JSONField(default=dict)
+    auth_scope = models.JSONField(default=dict)
+    redacted_trace = models.JSONField(default=list)
+    restore_result = models.JSONField(default=dict)
+    created_at = models.DateTimeField(default=timezone.now)

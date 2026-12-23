@@ -56,13 +56,24 @@ def audit(actor, action, object_code="", **detail):
 
 
 def next_code(prefix: str, start: int) -> str:
+    from .models import BackupSnapshot, Decision, Work
+
     with transaction.atomic():
         seq, _ = Sequence.objects.select_for_update().get_or_create(
             name=prefix, defaults={"value": start - 1}
         )
-        seq.value += 1
-        seq.save(update_fields=["value"])
-        return f"{prefix}-{seq.value:03d}"
+        while True:
+            seq.value += 1
+            code = f"{prefix}-{seq.value:03d}"
+            exists = (
+                Decision.objects.filter(code=code).exists()
+                or Work.objects.filter(code=code).exists()
+                or BackupSnapshot.objects.filter(code=code).exists()
+            )
+            if not exists:
+                seq.save(update_fields=["value"])
+                return code
+            seq.save(update_fields=["value"])
 
 
 def can(user: User, action: str) -> bool:
@@ -102,6 +113,9 @@ def create_decision(user: User, payload: dict) -> Decision:
         product_line=line,
         site=site,
         window_minutes=int(payload.get("window_minutes") or 240),
+        handover_minutes=int(payload.get("handover_minutes") or payload.get("window_minutes") or 240),
+        site_category=payload.get("site_category") or "",
+        candidate_model=payload.get("candidate_model") or "",
         demo_sample=bool(payload.get("demo_sample", False)),
         data_scope=payload.get("data_scope") or "授权范围内的工作档案",
         path=payload.get("path") or "queue",
@@ -111,6 +125,16 @@ def create_decision(user: User, payload: dict) -> Decision:
     )
     for item in payload.get("assumptions") or []:
         Assumption.objects.create(decision=decision, **item)
+    from .models import Opportunity
+
+    Opportunity.objects.create(
+        code=decision.code.replace("DEC", "OPP"),
+        decision=decision,
+        site_category=decision.site_category,
+        candidate_model=decision.candidate_model,
+        customer_commitment=payload.get("customer_commitment") or decision.question,
+        data_scope=decision.data_scope,
+    )
     audit(user, "create_decision", decision.code, title=decision.title)
     OutboxEvent.objects.create(
         event_no=f"EVT-{decision.code}-CREATE",
@@ -238,6 +262,22 @@ def record_decision(user: User, decision: Decision, payload: dict) -> BusinessDe
         due_on=record.review_on,
         defaults={"question": "回访现场占站时长、排程能力和地面抽检是否改变原假设。"},
     )
+    if record.outcome in {"no_dev", "defer"}:
+        from datetime import date as date_cls
+        from .models import SurveyPlan
+
+        SurveyPlan.objects.get_or_create(
+            decision=decision,
+            defaults={
+                "review_on": record.review_on or date_cls.today(),
+                "items": [
+                    "核对现有排程能否表达优先顺序",
+                    "采集占站时长和等待分布",
+                    "确认供排水并发和排队区安全",
+                    "安排地面抽检，轨迹不能代表洗净",
+                ],
+            },
+        )
     audit(user, "record_decision", decision.code, outcome=record.outcome, revision=decision.revision)
     return record
 

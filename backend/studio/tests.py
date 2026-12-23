@@ -210,6 +210,9 @@ class DecisionFlowTests(TestCase):
         self.assertEqual(results["C3"], "pass")
         self.assertEqual(results["A10"], "pass")
         self.assertEqual(results["C1"], "pass")
+        self.assertEqual(len(response.data), 35)
+        failed = [item["code"] for item in response.data if item["result"] != "pass"]
+        self.assertEqual(failed, [])
 
     def test_connector_worker_and_backup(self):
         from pathlib import Path

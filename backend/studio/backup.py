@@ -27,7 +27,7 @@ def create_backup(user: User | None = None) -> BackupSnapshot:
                 "path": item.path,
                 "approved_mark": item.approved_mark,
             }
-            for item in Decision.objects.exclude(title__startswith="G1 ")
+            for item in Decision.objects.all()
         ],
         "records": [
             {
@@ -88,6 +88,8 @@ def create_backup(user: User | None = None) -> BackupSnapshot:
 
 def restore_backup(snapshot: BackupSnapshot, user: User | None = None) -> dict:
     restored_decisions = 0
+    restored_works = 0
+    restored_evidence = 0
     for item in snapshot.payload.get("decisions", []):
         decision = Decision.objects.filter(code=item["code"]).first()
         if not decision:
@@ -100,6 +102,24 @@ def restore_backup(snapshot: BackupSnapshot, user: User | None = None) -> dict:
         decision.approved_mark = item["approved_mark"]
         decision.save()
         restored_decisions += 1
+
+    for item in snapshot.payload.get("works", []):
+        work = Work.objects.filter(code=item["code"]).first()
+        if not work:
+            continue
+        work.execution_status = item["execution_status"]
+        work.eligibility = item["eligibility"]
+        work.save(update_fields=["execution_status", "eligibility"])
+        restored_works += 1
+
+    for item in snapshot.payload.get("evidence", []):
+        evidence = Evidence.objects.filter(decision__code=item["decision"], title=item["title"], kind=item["kind"]).first()
+        if not evidence:
+            continue
+        evidence.readable = item["readable"]
+        evidence.simulated = item["simulated"]
+        evidence.save(update_fields=["readable", "simulated"])
+        restored_evidence += 1
 
     # Revoked grants stay revoked. Restore never reactivates an inactive grant.
     skipped_grants = 0
@@ -116,6 +136,6 @@ def restore_backup(snapshot: BackupSnapshot, user: User | None = None) -> dict:
         "code": snapshot.code,
         "restored_decisions": restored_decisions,
         "skipped_revoked_grants": skipped_grants,
-        "pending_works": len(snapshot.payload.get("works", [])),
-        "evidence_refs": len(snapshot.payload.get("evidence", [])),
+        "pending_works": restored_works,
+        "evidence_refs": restored_evidence,
     }
