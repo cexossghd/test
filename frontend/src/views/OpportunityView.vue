@@ -12,6 +12,7 @@ const form = reactive({
   customer_quote: '销售问：能否承诺四小时内完成？',
   window_minutes: 240,
   site_code: 'night-hub',
+  path: 'queue',
 })
 
 async function load() {
@@ -27,7 +28,8 @@ async function create() {
       method: 'POST',
       body: JSON.stringify({
         ...form,
-        demo_sample: true,
+        demo_sample: false,
+        data_scope: '授权范围内的工作档案',
         assumptions: [
           { text: '允许排队', value: '是', source: 'estimate', note: '待现场确认' },
           { text: '占站时长', value: '20', unit: '分钟', source: 'estimate', note: '估计值' },
@@ -55,6 +57,13 @@ async function create() {
       <label>客户问题<textarea v-model="form.question" rows="3" /></label>
       <label>客户原话<textarea v-model="form.customer_quote" rows="2" /></label>
       <label>时窗（分钟）<input v-model.number="form.window_minutes" type="number" /></label>
+      <label>办理路径
+        <select v-model="form.path">
+          <option value="queue">双车共享站排程</option>
+          <option value="m6">M6 硬件变化</option>
+          <option value="night">夜班补扫调查</option>
+        </select>
+      </label>
       <p v-if="error" class="error">{{ error }}</p>
       <button class="btn" @click="create">创建决策档案</button>
       <p class="footer-note">新建后自动分配决策号，不需要外部工单。资料不足只保存草案，不会出现已批准标识。</p>

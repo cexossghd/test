@@ -8,6 +8,7 @@ const route = useRoute()
 const sites = ref<any[]>([])
 const detail = ref<any>(null)
 const error = ref('')
+const observeForm = ref({ metric: 'dock_occupy', value: '', unit: '分钟', method: '现场记录', missing_reason: '' })
 
 async function load() {
   sites.value = await api('/api/sites')
@@ -22,6 +23,15 @@ async function load() {
 }
 
 onMounted(load)
+
+async function observe() {
+  if (!detail.value) return
+  await api(`/api/sites/${detail.value.code}/observe`, {
+    method: 'POST',
+    body: JSON.stringify(observeForm.value),
+  })
+  await load()
+}
 
 async function revoke() {
   if (!detail.value) return
@@ -63,6 +73,13 @@ async function revoke() {
       <p v-for="item in detail.observations" :key="item.metric + item.event_time">
         {{ item.metric }} · {{ item.value || '缺失' }} {{ item.unit }} · {{ item.missing_reason || item.method }}
       </p>
+      <div v-if="session.user?.role === 'delivery'" class="stack">
+        <h3>提交现场观察</h3>
+        <input v-model="observeForm.metric" placeholder="指标" />
+        <input v-model="observeForm.value" placeholder="数值，缺失则留空" />
+        <input v-model="observeForm.missing_reason" placeholder="缺失原因" />
+        <button class="btn" @click="observe">记录观察</button>
+      </div>
       <button v-if="session.user?.role === 'platform' || session.user?.role === 'product_manager'" class="btn warn" @click="revoke">撤销站点授权</button>
     </section>
   </div>

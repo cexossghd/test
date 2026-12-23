@@ -1,11 +1,30 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api } from '../api'
+import { session } from '../session'
 
 const items = ref<any[]>([])
+const decisions = ref<any[]>([])
+const notice = ref('')
 onMounted(async () => {
   items.value = await api('/api/capabilities')
+  decisions.value = await api('/api/decisions')
 })
+
+async function confirm(capability: any, variant: any) {
+  const decision = decisions.value[0]
+  if (!decision) return
+  await api(`/api/capabilities/${capability.code}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({
+      decision_code: decision.code,
+      variant_id: variant.id,
+      spec_revision: capability.specs[0]?.revision || 'S0',
+      scope_note: variant.code,
+    }),
+  })
+  notice.value = `已把 ${capability.name} / ${variant.code} 绑定到 ${decision.code}`
+}
 </script>
 
 <template>
@@ -33,5 +52,11 @@ onMounted(async () => {
       </tbody>
     </table>
     <p v-if="item.variants.some((variant: any) => variant.mismatch)" class="banner">四列不一致，已生成待澄清项。不能用营销型号代替适用条件。</p>
+    <button
+      v-if="session.user?.role === 'systems_engineer'"
+      class="btn secondary"
+      @click="confirm(item, item.variants[0])"
+    >确认适用边界</button>
+    <p v-if="notice" class="muted">{{ notice }}</p>
   </section>
 </template>

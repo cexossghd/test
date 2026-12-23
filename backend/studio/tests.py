@@ -142,3 +142,71 @@ class DecisionFlowTests(TestCase):
             format="json",
         )
         self.assertEqual(conflict.status_code, 409)
+
+    def test_economics_and_paths(self):
+        from studio.economics import evaluate_economics
+        from studio.m6 import check_m6
+        from studio.night import investigate_night
+
+        econ = evaluate_economics(
+            {
+                "customer_labor_saved": 100,
+                "company_margin": 0,
+                "company_avoided_service": 0,
+                "company_new_cost": 10,
+                "fixed_investment": 1000,
+                "payback_months": 12,
+            }
+        )
+        self.assertIsNone(econ["company_payback_months"])
+        missing = check_m6({"supported": []}, {"board": "X", "laser": "L2", "enum": "laser_l2"}, {"source": "startup-list"})
+        self.assertTrue(missing["missing"])
+        night = investigate_night(
+            {
+                "pending_before_dock": ["a", "b"],
+                "finished_with_record": ["a"],
+                "authorized_exceptions": [],
+                "claimed_complete": True,
+                "region_identity_consistent": True,
+                "window_closed": True,
+                "records_complete": True,
+            }
+        )
+        self.assertEqual(night["disposition"], "fail")
+        self.assertEqual(night["cleanliness"], "unknown")
+
+    def test_import_and_m6_harness(self):
+        decision = create_decision(self.pm, {"title": "M6", "question": "组合是否成立", "path": "m6"})
+        self.client.force_login(self.eng)
+        imported = self.client.post(
+            f"/api/decisions/{decision.code}/import",
+            {
+                "filename": "m6.json",
+                "kind": "m6",
+                "payload": {
+                    "matrix": {"supported": [{"board": "M6-ADP-A", "laser": "L2", "enum": "laser_l2", "firmware": ">=3.4"}]},
+                    "candidate": {"board": "M6-ADP-A", "laser": "L2", "enum": "laser_l2", "firmware": "3.5"},
+                    "startup": {"source": "startup-list", "raw_frames": "ok"},
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(imported.status_code, 201)
+        work = open_work(self.eng, {"decision_code": decision.code, "idempotency_key": "m6-1"})
+        ran = self.client.post(f"/api/works/{work.code}/run", {}, format="json")
+        self.assertEqual(ran.status_code, 200)
+        self.assertTrue(any(item["tool"] == "m6_check" for item in ran.data["attempts"]))
+        self.client.force_login(self.reviewer)
+        judged = self.client.post(f"/api/works/{work.code}/evaluate", {}, format="json")
+        results = {item["clause"]: item["result"] for item in judged.data["verdicts"]}
+        self.assertEqual(results["M6 组合检查已执行"], "pass")
+        self.assertEqual(results["接口桩或空任务号不算实测"], "fail")
+
+    def test_g1_runner(self):
+        self.client.force_login(self.reviewer)
+        response = self.client.post("/api/g1", {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        results = {item["code"]: item["result"] for item in response.data}
+        self.assertEqual(results["C3"], "pass")
+        self.assertEqual(results["A10"], "pass")
+        self.assertEqual(results["C1"], "pass")

@@ -31,11 +31,11 @@ ROLE_ACTIONS = {
         "review_outcome",
         "export",
     },
-    User.Role.SYSTEMS: {"confirm_scope", "assess_impact", "export"},
-    User.Role.ENGINEER: {"open_work", "run_harness", "export"},
-    User.Role.DELIVERY: {"observe", "request_review", "review_outcome", "export"},
-    User.Role.REVIEWER: {"evaluate", "export"},
-    User.Role.PLATFORM: {"audit", "revoke", "export"},
+    User.Role.SYSTEMS: {"confirm_scope", "assess_impact", "import", "export"},
+    User.Role.ENGINEER: {"open_work", "run_harness", "import", "export"},
+    User.Role.DELIVERY: {"observe", "request_review", "review_outcome", "import", "export"},
+    User.Role.REVIEWER: {"evaluate", "export", "g1"},
+    User.Role.PLATFORM: {"audit", "revoke", "export", "g1"},
 }
 
 FORBIDDEN_ACTIONS = {
@@ -102,8 +102,9 @@ def create_decision(user: User, payload: dict) -> Decision:
         product_line=line,
         site=site,
         window_minutes=int(payload.get("window_minutes") or 240),
-        demo_sample=bool(payload.get("demo_sample", True)),
-        data_scope=payload.get("data_scope") or "演示样本，不得替代业务验收",
+        demo_sample=bool(payload.get("demo_sample", False)),
+        data_scope=payload.get("data_scope") or "授权范围内的工作档案",
+        path=payload.get("path") or "queue",
         created_by=user,
         status=Decision.Status.DRAFT,
         approved_mark=False,

@@ -68,10 +68,11 @@ class Decision(models.Model):
     product_line = models.ForeignKey(ProductLine, on_delete=models.PROTECT)
     site = models.ForeignKey(Site, null=True, blank=True, on_delete=models.SET_NULL)
     window_minutes = models.PositiveIntegerField(default=240)
+    path = models.CharField(max_length=16, default="queue")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.DRAFT)
     revision = models.PositiveIntegerField(default=1)
     demo_sample = models.BooleanField(default=False)
-    data_scope = models.CharField(max_length=200, default="演示样本，不得替代业务验收")
+    data_scope = models.CharField(max_length=200, default="授权范围内的工作档案")
     created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="created_decisions")
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
@@ -326,3 +327,63 @@ class AuditEvent(models.Model):
     object_code = models.CharField(max_length=64, blank=True)
     detail = models.JSONField(default=dict)
     created_at = models.DateTimeField(default=timezone.now)
+
+
+class ImportedArtifact(models.Model):
+    decision = models.ForeignKey(Decision, on_delete=models.CASCADE, related_name="imports")
+    site = models.ForeignKey(Site, null=True, blank=True, on_delete=models.SET_NULL)
+    filename = models.CharField(max_length=200)
+    kind = models.CharField(max_length=32)
+    checksum = models.CharField(max_length=64)
+    payload = models.JSONField(default=dict)
+    imported_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    imported_at = models.DateTimeField(default=timezone.now)
+    readable = models.BooleanField(default=True)
+
+
+class EconomicsSheet(models.Model):
+    decision = models.OneToOneField(Decision, on_delete=models.CASCADE, related_name="economics")
+    customer_labor_saved = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    customer_loss_avoided = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    customer_new_cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    company_margin = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    company_avoided_service = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    company_new_cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    fixed_investment = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    payback_months = models.PositiveIntegerField(default=12)
+    notes = models.TextField(blank=True)
+    updated_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class Investigation(models.Model):
+    decision = models.ForeignKey(Decision, on_delete=models.CASCADE, related_name="investigations")
+    kind = models.CharField(max_length=32)
+    hypothesis = models.CharField(max_length=200)
+    status = models.CharField(max_length=32, default="open")
+    finding = models.TextField(blank=True)
+    evidence = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class ToolContract(models.Model):
+    name = models.CharField(max_length=64, unique=True)
+    version = models.CharField(max_length=32)
+    side_effect = models.BooleanField(default=False)
+    simulated = models.BooleanField(default=False)
+    inputs = models.CharField(max_length=200)
+    failure_semantics = models.CharField(max_length=200)
+    owner = models.CharField(max_length=64)
+    probed = models.BooleanField(default=False)
+    available = models.BooleanField(default=False)
+
+
+class AcceptanceCheck(models.Model):
+    code = models.CharField(max_length=8, unique=True)
+    group = models.CharField(max_length=8)
+    title = models.CharField(max_length=200)
+    expected = models.TextField()
+    result = models.CharField(max_length=16, default="unverified")
+    evidence = models.TextField(blank=True)
+    reviewer = models.CharField(max_length=64, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)

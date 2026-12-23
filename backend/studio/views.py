@@ -12,12 +12,17 @@ from rest_framework.response import Response
 from harness.engine import evaluate_work, run_work
 
 from .models import (
+    AcceptanceCheck,
     AuditEvent,
     Capability,
     Decision,
     Deployment,
+    EconomicsSheet,
+    ImportedArtifact,
+    Investigation,
     Observation,
     Site,
+    ToolContract,
     User,
     Work,
 )
@@ -63,10 +68,7 @@ def personas(request):
     users = User.objects.exclude(is_superuser=True).order_by("id")
     return Response(
         [
-            {
-                **user_brief(user),
-                "password_hint": "fieldline",
-            }
+            user_brief(user)
             for user in users
         ]
     )
@@ -78,7 +80,7 @@ def login_view(request):
     user = authenticate(
         request,
         username=request.data.get("username"),
-        password=request.data.get("password") or "fieldline",
+        password=request.data.get("password"),
     )
     if not user:
         return error("身份验证失败", 401)
@@ -100,7 +102,7 @@ def me(request):
 
 @api_view(["GET"])
 def inbox(request):
-    decisions = Decision.objects.select_related("site").all()
+    decisions = Decision.objects.select_related("site").exclude(title__startswith="G1 ")
     visible = [item for item in decisions if site_visible(request.user, item.site)]
     needs = []
     waiting = []
@@ -169,7 +171,7 @@ def decisions(request):
     if request.method == "GET":
         items = [
             serialize_decision_list(item)
-            for item in Decision.objects.select_related("site").order_by("-id")
+            for item in Decision.objects.select_related("site").exclude(title__startswith="G1 ").order_by("-id")
             if site_visible(request.user, item.site)
         ]
         return Response(items)
@@ -295,7 +297,7 @@ def work_detail(request, code):
 def work_run(request, code):
     work = Work.objects.select_related("decision").get(code=code)
     try:
-        run_work(work, request.user, pack=request.data.get("pack") or "queue-pack")
+        run_work(work, request.user, pack=request.data.get("pack") or None)
     except PermissionError as exc:
         return error(str(exc), 403)
     work.refresh_from_db()
@@ -480,4 +482,140 @@ def queue_preview(request):
 @permission_classes([AllowAny])
 def health(request):
     return Response({"ok": True, "service": "fieldline-studio"})
+
+
+@api_view(["POST"])
+def decision_import(request, code):
+    if not can(request.user, "import"):
+        return error("当前角色不能导入来源材料", 403)
+    decision = Decision.objects.get(code=code)
+    try:
+        require_site_access(request.user, decision)
+    except PermissionError as exc:
+        return error(str(exc), 403)
+    import hashlib
+    import json
+
+    payload = request.data.get("payload") or {}
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    artifact = ImportedArtifact.objects.create(
+        decision=decision,
+        site=decision.site,
+        filename=request.data.get("filename") or "import.json",
+        kind=request.data.get("kind") or decision.path,
+        checksum=hashlib.sha256(raw.encode()).hexdigest(),
+        payload=payload,
+        imported_by=request.user,
+    )
+    decision.sources.update_or_create(
+        system=request.data.get("system") or "受控文件导入",
+        locator=artifact.filename,
+        defaults={
+            "read_status": "已读取",
+            "note": f"checksum {artifact.checksum[:12]}",
+            "missing_fields": "",
+        },
+    )
+    audit(request.user, "import", decision.code, filename=artifact.filename, kind=artifact.kind)
+    return Response(serialize_dossier(decision), status=201)
+
+
+@api_view(["POST"])
+def decision_economics(request, code):
+    if request.user.role not in {User.Role.PRODUCT, User.Role.PLATFORM}:
+        return error("只有产品负责人可以核算经济性", 403)
+    decision = Decision.objects.get(code=code)
+    sheet, _ = EconomicsSheet.objects.update_or_create(
+        decision=decision,
+        defaults={
+            "customer_labor_saved": request.data.get("customer_labor_saved") or 0,
+            "customer_loss_avoided": request.data.get("customer_loss_avoided") or 0,
+            "customer_new_cost": request.data.get("customer_new_cost") or 0,
+            "company_margin": request.data.get("company_margin") or 0,
+            "company_avoided_service": request.data.get("company_avoided_service") or 0,
+            "company_new_cost": request.data.get("company_new_cost") or 0,
+            "fixed_investment": request.data.get("fixed_investment") or 0,
+            "payback_months": request.data.get("payback_months") or 12,
+            "notes": request.data.get("notes") or "",
+            "updated_by": request.user,
+        },
+    )
+    audit(request.user, "economics", decision.code)
+    return Response(serialize_dossier(decision))
+
+
+@api_view(["POST"])
+def decision_investigate(request, code):
+    decision = Decision.objects.get(code=code)
+    from .m6 import check_m6
+    from .night import investigate_night
+
+    kind = request.data.get("kind") or decision.path
+    payload = request.data.get("payload") or {}
+    if kind == "m6":
+        finding = check_m6(payload.get("matrix"), payload.get("candidate"), payload.get("startup"))
+        hypothesis = "硬件组合是否仍满足激光数据承诺"
+    elif kind == "night":
+        finding = investigate_night(payload)
+        hypothesis = "夜班报告完成后仍补扫的原因"
+    else:
+        finding = replay_queue()
+        hypothesis = "排队顺序是否足以支持时窗"
+    item = Investigation.objects.create(
+        decision=decision,
+        kind=kind,
+        hypothesis=hypothesis,
+        status="recorded",
+        finding=str(finding.get("next_action") or finding.get("disposition") or finding.get("headline")),
+        evidence=finding,
+    )
+    audit(request.user, "investigate", decision.code, kind=kind)
+    return Response({"id": item.id, "finding": item.finding, "evidence": item.evidence, "dossier": serialize_dossier(decision)})
+
+
+@api_view(["GET"])
+def tools(request):
+    from harness.engine import ensure_tools
+
+    ensure_tools()
+    return Response(
+        [
+            {
+                "name": item.name,
+                "version": item.version,
+                "simulated": item.simulated,
+                "inputs": item.inputs,
+                "failure_semantics": item.failure_semantics,
+                "owner": item.owner,
+                "probed": item.probed,
+                "available": item.available if item.probed else None,
+            }
+            for item in ToolContract.objects.order_by("name")
+        ]
+    )
+
+
+@api_view(["GET", "POST"])
+def g1(request):
+    from .g1 import ensure_catalog, run_g1
+
+    if request.method == "GET":
+        ensure_catalog()
+        return Response(
+            [
+                {
+                    "code": item.code,
+                    "group": item.group,
+                    "title": item.title,
+                    "expected": item.expected,
+                    "result": item.result,
+                    "evidence": item.evidence,
+                    "reviewer": item.reviewer,
+                }
+                for item in AcceptanceCheck.objects.order_by("code")
+            ]
+        )
+    if not can(request.user, "g1") and request.user.role != User.Role.REVIEWER:
+        return error("只有独立复核或平台值守可以执行 G1 检查", 403)
+    return Response(run_g1(request.user))
 

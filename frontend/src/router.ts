@@ -9,6 +9,8 @@ import ChangeView from './views/ChangeView.vue'
 import SiteView from './views/SiteView.vue'
 import SearchView from './views/SearchView.vue'
 import AuditView from './views/AuditView.vue'
+import ToolsView from './views/ToolsView.vue'
+import G1View from './views/G1View.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -23,6 +25,8 @@ const router = createRouter({
     { path: '/sites/:code', component: SiteView },
     { path: '/search', component: SearchView },
     { path: '/audit', component: AuditView },
+    { path: '/tools', component: ToolsView },
+    { path: '/g1', component: G1View },
   ],
 })
 

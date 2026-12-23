@@ -17,11 +17,11 @@ export async function loadSession() {
   }
 }
 
-export async function loginAs(username: string) {
+export async function loginAs(username: string, password: string) {
   await ensureCsrf()
   session.user = await api<Persona>('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ username, password: 'fieldline' }),
+    body: JSON.stringify({ username, password }),
   })
 }
 

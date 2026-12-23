@@ -40,6 +40,7 @@ def serialize_decision_list(decision: Decision) -> dict:
         "status": decision.status,
         "status_label": decision.get_status_display(),
         "revision": decision.revision,
+        "path": decision.path,
         "demo_sample": decision.demo_sample,
         "approved_mark": decision.approved_mark,
         "site": decision.site.name if decision.site else None,
@@ -148,7 +149,51 @@ def serialize_dossier(decision: Decision) -> dict:
         ],
         "queue": replay_queue(occupy=occupy, window=decision.window_minutes),
         "handoff": handoff_answers(decision, latest),
+        "imports": [
+            {
+                "id": item.id,
+                "filename": item.filename,
+                "kind": item.kind,
+                "checksum": item.checksum,
+                "readable": item.readable,
+                "imported_at": item.imported_at.isoformat(),
+            }
+            for item in decision.imports.order_by("-id")
+        ],
+        "investigations": [
+            {
+                "kind": item.kind,
+                "hypothesis": item.hypothesis,
+                "status": item.status,
+                "finding": item.finding,
+                "evidence": item.evidence,
+            }
+            for item in decision.investigations.all()
+        ],
+        "economics": _economics_payload(decision),
     }
+
+
+def _economics_payload(decision: Decision):
+    from .economics import evaluate_economics
+    from .models import EconomicsSheet
+
+    sheet = EconomicsSheet.objects.filter(decision=decision).first()
+    if not sheet:
+        return None
+    raw = {
+        "customer_labor_saved": float(sheet.customer_labor_saved),
+        "customer_loss_avoided": float(sheet.customer_loss_avoided),
+        "customer_new_cost": float(sheet.customer_new_cost),
+        "company_margin": float(sheet.company_margin),
+        "company_avoided_service": float(sheet.company_avoided_service),
+        "company_new_cost": float(sheet.company_new_cost),
+        "fixed_investment": float(sheet.fixed_investment),
+        "payback_months": sheet.payback_months,
+        "notes": sheet.notes,
+    }
+    raw["result"] = evaluate_economics(raw)
+    return raw
 
 
 def handoff_answers(decision: Decision, latest: BusinessDecision | None) -> dict:

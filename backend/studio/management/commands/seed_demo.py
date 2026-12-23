@@ -88,7 +88,9 @@ class Command(BaseCommand):
                 "product_line": line,
                 "site": site,
                 "window_minutes": 240,
+                "path": "queue",
                 "demo_sample": True,
+                "data_scope": "授权样本，用于首期办理，不得替代真实客户验收",
                 "created_by": users["linxiao"],
                 "status": Decision.Status.COMPARING,
             },
@@ -182,7 +184,9 @@ class Command(BaseCommand):
                 "customer_quote": "ROBOTPLAN-10691 与 TESTISSUE-132992 只作为调查入口。",
                 "product_line": line,
                 "site": site,
+                "path": "m6",
                 "demo_sample": True,
+                "data_scope": "授权样本，用于首期办理，不得替代真实客户验收",
                 "created_by": users["zhouheng"],
                 "status": Decision.Status.COMPARING,
             },
@@ -235,4 +239,99 @@ class Command(BaseCommand):
                 source="演示现场包",
             )
 
-        self.stdout.write(self.style.SUCCESS("Demo tenant ready. Password for all personas: fieldline"))
+        decision3, created3 = Decision.objects.get_or_create(
+            code="DEC-019",
+            defaults={
+                "title": "夜班报告完成但仍需补扫",
+                "question": "夜班报告显示完成，为什么现场还要补扫？",
+                "customer_quote": "现场反馈：报告完成，但交接班仍安排了补扫。",
+                "product_line": line,
+                "site": site,
+                "path": "night",
+                "demo_sample": True,
+                "data_scope": "授权样本，用于首期办理，不得替代真实客户验收",
+                "created_by": users["zhaoning"],
+                "status": Decision.Status.COMPARING,
+            },
+        )
+        if created3:
+            add_default_options(decision3)
+            SourceRecord.objects.create(
+                decision=decision3,
+                system="现场班次包",
+                locator="shift/night-019",
+                read_status="未读取",
+                missing_fields="地面抽检、事件身份",
+                note="先区分漏清、洗净不足、报告失真和交接不信任",
+            )
+            Sequence.objects.update_or_create(name="DEC", defaults={"value": 19})
+
+        from studio.models import EconomicsSheet, ImportedArtifact
+        import hashlib
+        import json
+
+        if not decision2.imports.exists():
+            payload = {
+                "matrix": {"supported": [{"board": "M6-ADP-A", "laser": "L2", "enum": "laser_l2", "firmware": ">=3.4"}]},
+                "candidate": {"board": "M6-ADP-A", "laser": "L2", "enum": "laser_l2", "firmware": "3.5"},
+                "startup": {"source": "startup-list", "raw_frames": "ok"},
+            }
+            raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+            ImportedArtifact.objects.get_or_create(
+                decision=decision2,
+                filename="m6-support-matrix.json",
+                defaults={
+                    "kind": "m6",
+                    "checksum": hashlib.sha256(raw.encode()).hexdigest(),
+                    "payload": payload,
+                    "imported_by": users["zhouheng"],
+                    "site": site,
+                },
+            )
+            night_payload = {
+                "pending_before_dock": ["hall-a", "hall-b"],
+                "finished_with_record": ["hall-a"],
+                "authorized_exceptions": [],
+                "claimed_complete": True,
+                "region_identity_consistent": True,
+                "window_closed": True,
+                "records_complete": True,
+                "ground_sample": "missing",
+                "events": [
+                    {"event_id": "E-1", "received_at": "02:10"},
+                    {"event_id": "E-1", "received_at": "02:40"},
+                ],
+                "report_matches_events": False,
+                "customer_resweep": True,
+            }
+            raw_night = json.dumps(night_payload, ensure_ascii=False, sort_keys=True)
+            ImportedArtifact.objects.get_or_create(
+                decision=decision3,
+                filename="night-shift-019.json",
+                defaults={
+                    "kind": "night",
+                    "checksum": hashlib.sha256(raw_night.encode()).hexdigest(),
+                    "payload": night_payload,
+                    "imported_by": users["zhaoning"],
+                    "site": site,
+                },
+            )
+
+        EconomicsSheet.objects.get_or_create(
+            decision=decision,
+            defaults={
+                "customer_labor_saved": 1800,
+                "customer_loss_avoided": 400,
+                "customer_new_cost": 900,
+                "company_margin": 600,
+                "company_avoided_service": 200,
+                "company_new_cost": 350,
+                "fixed_investment": 12000,
+                "payback_months": 12,
+                "notes": "客户侧与公司侧分开核算。数字为授权样本口径。",
+                "updated_by": users["linxiao"],
+            },
+        )
+
+        self.stdout.write(self.style.SUCCESS("Workspace ready. Local accounts use password fieldline."))
+

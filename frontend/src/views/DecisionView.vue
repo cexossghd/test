@@ -10,6 +10,17 @@ const tab = ref('options')
 const error = ref('')
 const notice = ref('')
 const occupy = ref(20)
+const importText = ref('{\n  "kind": "queue"\n}')
+const economics = reactive({
+  customer_labor_saved: 0,
+  customer_loss_avoided: 0,
+  customer_new_cost: 0,
+  company_margin: 0,
+  company_avoided_service: 0,
+  company_new_cost: 0,
+  fixed_investment: 0,
+  payback_months: 12,
+})
 const recordForm = reactive({
   option_id: 0,
   outcome: 'no_dev',
@@ -24,6 +35,9 @@ async function load() {
   occupy.value = Number(occupyAssumption?.value || 20)
   if (!recordForm.option_id && dossier.value.options[1]) {
     recordForm.option_id = dossier.value.options[1].id
+  }
+  if (dossier.value.economics) {
+    Object.assign(economics, dossier.value.economics)
   }
 }
 
@@ -80,8 +94,8 @@ function openWork() {
         decision_code: code.value,
         idempotency_key: `${code.value}-queue-${dossier.value.revision}`,
         mode: 'engineering',
-        title: '离线排队分析器',
-        purpose: '比较固定优先顺序，不写回调度系统。',
+        title: dossier.value.path === 'm6' ? 'M6 配置差异检查器' : dossier.value.path === 'night' ? '夜班补扫调查' : '离线排队分析器',
+        purpose: '隔离执行当前路径的只读分析，不写回外部系统。',
       }),
     })
     notice.value = `已开立 ${work.code}`
@@ -111,6 +125,43 @@ function followUp(overturned: boolean) {
         overturned,
       }),
     })
+  })
+}
+
+function saveEconomics() {
+  return run(async () => {
+    await api(`/api/decisions/${code.value}/economics`, {
+      method: 'POST',
+      body: JSON.stringify(economics),
+    })
+    notice.value = '经济性已按客户侧和公司侧分开核算。'
+  })
+}
+
+function importSource() {
+  return run(async () => {
+    const payload = JSON.parse(importText.value)
+    await api(`/api/decisions/${code.value}/import`, {
+      method: 'POST',
+      body: JSON.stringify({
+        filename: `${dossier.value.path}-import.json`,
+        kind: dossier.value.path,
+        payload,
+        system: '受控文件导入',
+      }),
+    })
+    notice.value = '来源材料已导入，读取状态改为已读取。'
+  })
+}
+
+function investigate() {
+  return run(async () => {
+    const payload = dossier.value.imports?.[0] ? JSON.parse(importText.value || '{}') : {}
+    await api(`/api/decisions/${code.value}/investigate`, {
+      method: 'POST',
+      body: JSON.stringify({ kind: dossier.value.path, payload }),
+    })
+    notice.value = '调查结论已写入档案。'
   })
 }
 
@@ -158,6 +209,8 @@ async function exportDossier() {
       <button :class="{ active: tab === 'change' }" @click="tab = 'change'">工程变更</button>
       <button :class="{ active: tab === 'site' }" @click="tab = 'site'">站点与结果</button>
       <button :class="{ active: tab === 'handoff' }" @click="tab = 'handoff'">交接验收</button>
+      <button :class="{ active: tab === 'econ' }" @click="tab = 'econ'">经济性</button>
+      <button :class="{ active: tab === 'import' }" @click="tab = 'import'">来源导入</button>
     </div>
 
     <section v-if="tab === 'options'" class="stack">
@@ -299,6 +352,51 @@ async function exportDossier() {
       <p><strong>下一笔钱买到什么信息：</strong>{{ dossier.handoff.next_information }}</p>
       <p><strong>还不能承诺：</strong>{{ dossier.handoff.cannot_promise }}</p>
       <p><strong>谁在何时复核：</strong>{{ dossier.handoff.reviewer }} · {{ dossier.handoff.review_on || '未安排' }}</p>
+    </section>
+
+    <section v-if="tab === 'econ'" class="card stack">
+      <h2>客户侧与公司侧分开核算</h2>
+      <div class="grid-2">
+        <label>客户节省人工<input v-model.number="economics.customer_labor_saved" type="number" /></label>
+        <label>客户损失减少<input v-model.number="economics.customer_loss_avoided" type="number" /></label>
+        <label>客户新增成本<input v-model.number="economics.customer_new_cost" type="number" /></label>
+        <label>公司增量毛利<input v-model.number="economics.company_margin" type="number" /></label>
+        <label>公司可避免服务成本<input v-model.number="economics.company_avoided_service" type="number" /></label>
+        <label>公司新增成本<input v-model.number="economics.company_new_cost" type="number" /></label>
+        <label>固定投入<input v-model.number="economics.fixed_investment" type="number" /></label>
+        <label>要求回收月数<input v-model.number="economics.payback_months" type="number" /></label>
+      </div>
+      <button class="btn" v-if="session.user?.role === 'product_manager'" @click="saveEconomics">保存核算</button>
+      <div v-if="dossier.economics?.result">
+        <p>客户侧月收益：{{ dossier.economics.result.customer_monthly }}</p>
+        <p>公司侧月净贡献：{{ dossier.economics.result.company_monthly }}</p>
+        <p>回收月份：{{ dossier.economics.result.company_payback_months ?? '净贡献不大于零，不给回收月份' }}</p>
+        <p>达到回收所需同类站点：{{ dossier.economics.result.sites_needed ?? '不适用' }}</p>
+      </div>
+    </section>
+
+    <section v-if="tab === 'import'" class="card stack">
+      <h2>受控文件导入与调查</h2>
+      <p class="muted">第一版以授权文件导入代替未接通的外部系统。导入后可按当前路径重算调查。</p>
+      <textarea v-model="importText" rows="10" />
+      <div class="row">
+        <button class="btn" @click="importSource">导入 JSON</button>
+        <button class="btn secondary" @click="investigate">按当前路径调查</button>
+      </div>
+      <table v-if="dossier.imports?.length">
+        <thead><tr><th>文件</th><th>类型</th><th>校验</th></tr></thead>
+        <tbody>
+          <tr v-for="item in dossier.imports" :key="item.id">
+            <td>{{ item.filename }}</td>
+            <td>{{ item.kind }}</td>
+            <td>{{ item.checksum.slice(0, 12) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <article v-for="item in dossier.investigations" :key="item.hypothesis + item.finding">
+        <strong>{{ item.hypothesis }}</strong>
+        <p>{{ item.finding }}</p>
+      </article>
     </section>
   </div>
 </template>
