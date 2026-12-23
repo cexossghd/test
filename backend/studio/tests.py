@@ -1,0 +1,144 @@
+from datetime import date, timedelta
+
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from studio.models import Decision, User, Work
+from studio.queue import replay_queue
+from studio.services import add_default_options, create_decision, open_work, record_decision
+
+
+def make_user(username, role):
+    user = User.objects.create_user(username=username, password="fieldline", display_name=username, role=role)
+    return user
+
+
+class QueueReplayTests(TestCase):
+    def test_design_headlines(self):
+        result = replay_queue()
+        self.assertEqual(result["headline"]["a_first"], 236)
+        self.assertEqual(result["headline"]["b_first"], 252)
+        self.assertEqual(result["headline"]["dual"], 232)
+        self.assertEqual(result["scenarios"]["single_a_first"]["a_finish"], 232)
+        self.assertEqual(result["scenarios"]["single_a_first"]["b_finish"], 236)
+
+    def test_occupy_plus_three(self):
+        result = replay_queue(occupy=23)
+        self.assertEqual(result["scenarios"]["single_a_first"]["b_finish"], 242)
+
+
+class DecisionFlowTests(TestCase):
+    def setUp(self):
+        from studio.models import ProductLine
+
+        ProductLine.objects.create(code="commercial-clean", name="商业清洁", owner_name="林晓")
+        self.pm = make_user("pm", User.Role.PRODUCT)
+        self.eng = make_user("eng", User.Role.ENGINEER)
+        self.reviewer = make_user("rev", User.Role.REVIEWER)
+        self.client = APIClient()
+
+    def test_empty_workspace_creates_opportunity_without_ticket(self):
+        self.client.force_login(self.pm)
+        response = self.client.post(
+            "/api/decisions",
+            {
+                "title": "新站点机会",
+                "question": "能否承诺四小时交班？",
+                "window_minutes": 240,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.data["code"].startswith("DEC-"))
+        self.assertGreaterEqual(len(response.data["options"]), 3)
+        self.assertFalse(response.data["approved_mark"])
+
+    def test_no_dev_decision_and_follow_up(self):
+        decision = create_decision(
+            self.pm,
+            {"title": "不研发出口", "question": "是否先勘察？", "demo_sample": True},
+        )
+        add_default_options(decision)
+        option = decision.options.filter(kind="deploy").first()
+        record = record_decision(
+            self.pm,
+            decision,
+            {
+                "revision": decision.revision,
+                "option_id": option.id,
+                "outcome": "no_dev",
+                "rationale": "先核对排程和占站分布，不创建研发变更。",
+                "review_on": date.today() + timedelta(days=7),
+            },
+        )
+        decision.refresh_from_db()
+        self.assertEqual(record.outcome, "no_dev")
+        self.assertTrue(decision.approved_mark)
+        self.assertTrue(decision.follow_ups.exists())
+
+    def test_idempotent_open_work(self):
+        decision = create_decision(self.pm, {"title": "委托", "question": "分析排队"})
+        first = open_work(self.eng, {"decision_code": decision.code, "idempotency_key": "same-key"})
+        second = open_work(self.eng, {"decision_code": decision.code, "idempotency_key": "same-key"})
+        self.assertEqual(first.code, second.code)
+        self.assertEqual(Work.objects.count(), 1)
+
+    def test_reviewer_cannot_be_skipped_and_stub_fails(self):
+        decision = create_decision(self.pm, {"title": "复核", "question": "排程"})
+        add_default_options(decision)
+        work = open_work(self.eng, {"decision_code": decision.code, "idempotency_key": "run-1", "mode": "engineering"})
+        self.client.force_login(self.eng)
+        run = self.client.post(f"/api/works/{work.code}/run", {}, format="json")
+        self.assertEqual(run.status_code, 200)
+        denied = self.client.post(f"/api/works/{work.code}/evaluate", {}, format="json")
+        self.assertEqual(denied.status_code, 403)
+        self.client.force_login(self.reviewer)
+        judged = self.client.post(f"/api/works/{work.code}/evaluate", {}, format="json")
+        self.assertEqual(judged.status_code, 200)
+        results = {item["clause"]: item["result"] for item in judged.data["verdicts"]}
+        reasons = {item["clause"]: item["reason"] for item in judged.data["verdicts"]}
+        self.assertEqual(results["双车排程可重放且不作客户承诺"], "pass")
+        self.assertEqual(reasons["双车排程可重放且不作客户承诺"], "确定性规则重放一致。")
+        self.assertEqual(results["接口桩或空任务号不算实测"], "fail")
+        self.assertEqual(results["无地面抽检时清洁实效未知"], "unknown")
+        again = self.client.post(f"/api/works/{work.code}/evaluate", {}, format="json")
+        self.assertEqual(again.status_code, 200)
+        current = {item["clause"]: item for item in again.data["verdicts"]}
+        self.assertEqual(len(again.data["verdicts"]), 3)
+        self.assertEqual(current["接口桩或空任务号不算实测"]["result"], "fail")
+        self.assertEqual(current["双车排程可重放且不作客户承诺"]["reason"], "确定性规则重放一致。")
+
+    def test_forbidden_actions_are_rejected(self):
+        self.client.force_login(self.eng)
+        for action in ["writeback", "control_vehicle", "change_rule", "publish"]:
+            response = self.client.post(f"/api/forbidden/{action}", {}, format="json")
+            self.assertEqual(response.status_code, 403)
+            self.assertFalse(response.data["allowed"])
+
+    def test_revision_invalidates_old_confirmation(self):
+        decision = create_decision(self.pm, {"title": "修订", "question": "改占站"})
+        record_decision(
+            self.pm,
+            decision,
+            {"revision": 1, "outcome": "defer", "rationale": "先观察", "review_on": date.today()},
+        )
+        self.client.force_login(self.pm)
+        stale = self.client.post(
+            f"/api/decisions/{decision.code}/record",
+            {"revision": 1, "outcome": "adopt", "rationale": "旧页面"},
+            format="json",
+        )
+        self.assertEqual(stale.status_code, 200)
+        revised = self.client.post(
+            f"/api/decisions/{decision.code}/revise",
+            {"occupy": 23, "reason": "占站改为 23 分钟"},
+            format="json",
+        )
+        self.assertEqual(revised.data["revision"], 2)
+        self.assertFalse(revised.data["approved_mark"])
+        conflict = self.client.post(
+            f"/api/decisions/{decision.code}/record",
+            {"revision": 1, "outcome": "adopt", "rationale": "旧确认"},
+            format="json",
+        )
+        self.assertEqual(conflict.status_code, 409)
